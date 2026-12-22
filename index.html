@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Bagan Juara: Pembuat Bracket Turnamen</title>
+<meta name="claude:search" content="Pembuat bracket turnamen online sistem gugur. Masukkan nama peserta, acak undian, lalu klik pemenang tiap pertandingan sampai ada juara. Tournament bracket maker berbahasa Indonesia.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#edf1f8;--card:#fff;--ink:#14213d;--mute:#5b6784;--line:#9aa8c7;--blue:#1d4ed8;--on:#fff;--win:#ffd23f;--winink:#14213d;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f172b;--card:#1a2440;--ink:#eef2ff;--mute:#a5b0cc;--line:#4b5a82;--blue:#8aabff;--on:#0f172b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f172b;--card:#1a2440;--ink:#eef2ff;--mute:#a5b0cc;--line:#4b5a82;--blue:#8aabff;--on:#0f172b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+main{padding:24px 16px;max-width:1400px;margin:auto}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0 0 8px}
+h1{font-size:2.8rem}h2{font-size:1.8rem}
+p{margin:0 0 16px;color:var(--mute);max-width:60ch}
+.setup{display:grid;gap:12px;max-width:520px;margin-bottom:32px}
+label{font-weight:600;display:grid;gap:4px}
+input,textarea{font:inherit;font-weight:400;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:6px;padding:10px;width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:6px;border:2px solid var(--blue);padding:8px 14px;background:transparent;color:var(--blue)}
+button.main{background:var(--blue);color:var(--on)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+#msg{margin:0;color:var(--ink)}
+.scroll{overflow-x:auto;padding-bottom:12px}
+.bracket{display:flex;min-width:max-content}
+.round{display:flex;flex-direction:column;width:232px}
+.round h3{margin:0 16px 8px;font-size:1rem}
+.matches{flex:1;display:flex;flex-direction:column}
+.wrap{flex:1;display:flex;align-items:center;position:relative;padding:8px 16px;min-height:100px}
+.match{width:100%;background:var(--card);border:2px solid var(--line);border-radius:6px;overflow:hidden;position:relative;z-index:1}
+.match button{display:block;width:100%;text-align:left;border:0;border-radius:0;color:var(--ink);padding:7px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.match button+button{border-top:1px solid var(--line)}
+.match button:disabled{cursor:default;color:var(--mute);font-weight:400}
+.match button.w{background:var(--win);color:var(--winink);font-weight:600}
+.round:not(:last-child) .wrap::after{content:"";position:absolute;right:0;width:16px;height:50%;border-right:2px solid var(--line)}
+.round:not(:last-child) .wrap:nth-child(odd)::after{top:50%;border-top:2px solid var(--line)}
+.round:not(:last-child) .wrap:nth-child(even)::after{bottom:50%;border-bottom:2px solid var(--line)}
+.round+.round .wrap::before{content:"";position:absolute;left:0;width:16px;top:50%;border-top:2px solid var(--line)}
+#champ{background:var(--win);color:var(--winink);border-radius:8px;padding:12px 18px;margin-bottom:16px;display:inline-block}
+#champ[hidden]{display:none}
+@media print{.setup,#tools{display:none}.scroll{overflow:visible}body{zoom:.7}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main>
+<h1>Bagan Juara</h1>
+<p>Buat bracket sistem gugur: isi nama peserta, lalu klik pemenang di setiap pertandingan.</p>
+<div class="setup">
+<label>Nama turnamen <input id="title" maxlength="60" placeholder="Turnamen Futsal Antar Kelas"></label>
+<label>Peserta (satu nama per baris, 2–64) <textarea id="names" rows="8" placeholder="Garuda&#10;Elang&#10;Rajawali&#10;Harimau"></textarea></label>
+<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="third" style="width:20px;height:20px"> Adakan perebutan juara 3 & 4</label>
+<div class="row"><button class="main" id="make">Buat bracket</button><button id="shuffle">Acak & buat</button></div>
+<p id="msg" role="status"></p>
+</div>
+<section id="out" hidden>
+<h2 id="head"></h2>
+<div id="champ" role="status" hidden></div>
+<div class="row" id="tools" style="margin-bottom:16px"><button id="reset">Hapus semua hasil</button></div>
+<div class="scroll"><div class="bracket" id="bracket"></div></div>
+<div id="bronze" style="max-width:260px;margin-top:16px"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), KEY='bagan-juara';
+let S={title:'',text:'',players:[],picks:{}}, armed=null;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+function seeds(n){let a=[1];while(a.length<n){const m=a.length*2+1;a=a.flatMap(s=>[s,m-s])}return a}
+function roundName(left){return left===1?'Final':left===2?'Semifinal':left===4?'Perempat final':'Babak '+left*2+' besar'}
+function render(){
+  const P=S.players;$('out').hidden=P.length<2;if(P.length<2)return;
+  let size=2;while(size<P.length)size*=2;
+  let cur=seeds(size).map(s=>s<=P.length?s-1:null);
+  const B=$('bracket');B.textContent='';
+  $('head').textContent=S.title||'Bracket turnamen';
+  let losers=[],second=null;
+  for(let r=0;cur.length>1;r++){
+    const col=el('div','round'),list=el('div','matches'),next=[];
+    col.append(el('h3','',roundName(cur.length/2)),list);
+    for(let m=0;m<cur.length/2;m++){
+      const pair=[cur[2*m],cur[2*m+1]],key=r+'-'+m,bye=r===0&&pair.includes(null);
+      let win=bye?pair.find(x=>x!==null):S.picks[key];
+      if(win===undefined||!pair.includes(win))win=null;
+      next.push(win);
+      const lose=win===null?null:pair.find(x=>x!==win);
+      if(cur.length===4)losers.push(lose);
+      if(cur.length===2)second=lose;
+      const box=el('div','match');
+      pair.forEach(p=>{
+        const b=el('button',p!==null&&p===win?'w':'',p!==null?P[p]:bye?'Lolos otomatis':'Menunggu');
+        b.disabled=bye||pair.includes(null);
+        if(p!==null)b.title=P[p];
+        b.setAttribute('aria-pressed',p!==null&&p===win);
+        b.onclick=()=>{S.picks[key]=p;save();render();document.querySelector('[data-k="'+key+'-'+p+'"]').focus({preventScroll:true})};
+        b.dataset.k=key+'-'+p;
+        box.append(b);
+      });
+      const w=el('div','wrap');w.append(box);list.append(w);
+    }
+    B.append(col);cur=next;
+  }
+  const Z=$('bronze');Z.textContent='';
+  let third=null,fourth=null;
+  if(S.third&&P.length===3)third=losers.find(x=>x!=null)??null;
+  if(S.third&&P.length>3){
+    const box=el('div','match'),ready=losers.every(x=>x!==null);
+    const win=ready&&losers.includes(S.picks.third)?S.picks.third:null;
+    losers.forEach(p=>{
+      const b=el('button',p!==null&&p===win?'w':'',p!==null?P[p]:'Menunggu kalah semifinal');
+      b.disabled=!ready;
+      b.setAttribute('aria-pressed',p!==null&&p===win);
+      b.onclick=()=>{S.picks.third=p;save();render()};
+      box.append(b);
+    });
+    Z.append(el('h3','','Perebutan juara 3'),box);
+    if(win!==null){third=win;fourth=losers.find(x=>x!==win)}
+  }
+  const C=$('champ');C.textContent='';
+  if(cur[0]!==null)C.append(el('h2','','🏆 Juara 1: '+P[cur[0]]));
+  if(S.third){
+    [['🥈 Juara 2: ',second],['🥉 Juara 3: ',third],['Juara 4: ',fourth]].forEach(([t,p])=>{if(p!==null)C.append(el('h2','',t+P[p]))});
+  }
+  C.hidden=!C.children.length;
+}
+function disarm(){if(armed){armed.btn.textContent=armed.text;armed=null}}
+function guard(btn,fn){
+  if(Object.keys(S.picks).length&&(!armed||armed.btn!==btn)){disarm();armed={btn,text:btn.textContent};btn.textContent='Klik lagi, hasil akan dihapus';return}
+  disarm();fn();
+}
+function build(mix){
+  const list=$('names').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  if(list.length<2||list.length>64){$('msg').textContent='Isi 2 sampai 64 nama. Sekarang ada '+list.length+'.';return}
+  if(mix){for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}$('names').value=list.join('\n')}
+  S={title:$('title').value.trim(),text:$('names').value,players:list,picks:{},third:$('third').checked};
+  $('msg').textContent='';save();render();$('out').scrollIntoView();
+}
+$('third').onchange=e=>{S.third=e.target.checked;save();render()};
+$('make').onclick=e=>guard(e.target,()=>build(false));
+$('shuffle').onclick=e=>guard(e.target,()=>build(true));
+$('reset').onclick=e=>guard(e.target,()=>{S.picks={};save();render()});
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.players)){S=d;$('title').value=d.title;$('names').value=d.text;$('third').checked=!!d.third}}catch(e){}
+render();
+</script>
+</body>
+</html>
